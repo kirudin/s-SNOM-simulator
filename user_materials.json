@@ -1,0 +1,68 @@
+{
+  "materials": {
+    "user_my_material": {
+      "category": "TMD",
+      "component_specs": {
+        "xx": {
+          "eps_inf": 4.0,
+          "eps_model": "User defined",
+          "epsilon_imag": 9.7,
+          "epsilon_real": 12.9,
+          "gamma_ev": 0.05,
+          "plasma_ev": 0.0,
+          "resonance_ev": 1.65,
+          "strength_ev2": 0.8,
+          "user_axis_unit": "energy (eV)",
+          "user_epsilon_table": "x, eps_real, eps_imag\n1.45, 9.2, 0.10\n1.65, 12.9, 9.7\n1.90, 7.1, 0.12"
+        },
+        "yy": {
+          "eps_inf": 4.0,
+          "eps_model": "User defined",
+          "epsilon_imag": 9.7,
+          "epsilon_real": 12.9,
+          "gamma_ev": 0.05,
+          "plasma_ev": 0.0,
+          "resonance_ev": 1.65,
+          "strength_ev2": 0.8,
+          "user_axis_unit": "energy (eV)",
+          "user_epsilon_table": "x, eps_real, eps_imag\n1.45, 9.2, 0.10\n1.65, 12.9, 9.7\n1.90, 7.1, 0.12"
+        },
+        "zz": {
+          "eps_inf": 4.0,
+          "eps_model": "User defined",
+          "epsilon_imag": 9.7,
+          "epsilon_real": 12.9,
+          "gamma_ev": 0.05,
+          "plasma_ev": 0.0,
+          "resonance_ev": 1.65,
+          "strength_ev2": 0.8,
+          "user_axis_unit": "energy (eV)",
+          "user_epsilon_table": "x, eps_real, eps_imag\n1.45, 9.2, 0.10\n1.65, 12.9, 9.7\n1.90, 7.1, 0.12"
+        }
+      },
+      "default_thickness_nm": 10.0,
+      "eps_inf": 4.0,
+      "epsilon_imag": 9.7,
+      "epsilon_real": 12.9,
+      "epsilon_type": "Full 3x3",
+      "gamma_ev": 0.05,
+      "key": "user_my_material",
+      "label": "test material",
+      "model": "User defined",
+      "note": "test material",
+      "plasma_ev": 0.0,
+      "resonance_ev": 1.65,
+      "source": "User supplied",
+      "strength_ev2": 0.8,
+      "tags": [
+        "TMD"
+      ],
+      "user_axis_unit": "energy (eV)",
+      "user_epsilon_table": "x, eps_real, eps_imag\n1.45, 9.2, 0.10\n1.65, 12.9, 9.7\n1.90, 7.1, 0.12"
+    }
+  },
+  "order": [
+    "user_my_material"
+  ],
+  "version": 1
+}

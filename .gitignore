@@ -1,0 +1,14 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+outputs/*
+!outputs/.gitkeep
+work/*
+!work/.gitkeep
+backups/
+*.log
+*.tmp
