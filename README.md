@@ -31,13 +31,21 @@ Download and Install s-SNOM Simulator.bat
 
 이 파일은 GitHub에서 최신 앱 ZIP을 자동으로 내려받아 `%USERPROFILE%\Documents\s-SNOM simulator`에 설치하고 실행합니다. Git 설치는 필요하지 않지만 Python 3.10+는 필요합니다.
 
-macOS:
+macOS에서 파일 하나만 받아 설치:
+
+```bash
+Download and Install s-SNOM Simulator.command
+```
+
+macOS는 브라우저로 받은 `.command` 파일의 실행 권한이 빠질 수 있으므로, 배포할 때는 `dist/ssnom-simulator-macos-one-file-installer.zip`을 받아 압축을 푼 뒤 더블클릭하는 방식을 권장합니다. 이 파일은 GitHub에서 최신 앱 ZIP을 자동으로 내려받아 `$HOME/Documents/s-SNOM simulator`에 설치하고 실행합니다. Python 3.10+는 필요합니다.
+
+프로젝트 폴더 안에서 직접 설치:
 
 ```bash
 ./Install\ s-SNOM\ Simulator.command
 ```
 
-Windows:
+Windows 프로젝트 폴더 안에서 직접 설치:
 
 ```bat
 install_ssnom_simulator_windows.bat
