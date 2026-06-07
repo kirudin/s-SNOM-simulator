@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+from datetime import datetime
 import hashlib
 from html import escape
 import importlib
@@ -3384,6 +3386,290 @@ def phase_degrees(values: complex | np.ndarray, unwrap: bool) -> float | np.ndar
     return phase
 
 
+def export_cell_value(value: object) -> object:
+    if value is None:
+        return ""
+    if isinstance(value, np.generic):
+        return export_cell_value(value.item())
+    if isinstance(value, complex):
+        return f"{value.real:.12g}{value.imag:+.12g}j"
+    if isinstance(value, float):
+        return f"{value:.12g}"
+    if isinstance(value, (list, tuple)):
+        return ", ".join(str(export_cell_value(item)) for item in value)
+    return value
+
+
+def export_rows_csv(rows: list[dict[str, object]]) -> str:
+    if not rows:
+        return ""
+    output = io.StringIO()
+    headers = list(rows[0])
+    writer = csv.DictWriter(output, fieldnames=headers, lineterminator="\n")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({header: export_cell_value(row.get(header, "")) for header in headers})
+    return output.getvalue()
+
+
+def add_complex_row_fields(
+    row: dict[str, object],
+    prefix: str,
+    value: complex,
+    phase_deg: float,
+) -> None:
+    row[f"{prefix}_real"] = float(value.real)
+    row[f"{prefix}_imag"] = float(value.imag)
+    row[f"{prefix}_amplitude"] = float(abs(value))
+    row[f"{prefix}_phase_deg"] = float(phase_deg)
+
+
+def calculation_export_rows(result: dict[str, object]) -> list[dict[str, object]]:
+    energy_ev_result = result.get("energy_ev")
+    energy_ev_array = None if energy_ev_result is None else np.asarray(energy_ev_result, dtype=float)
+    x_axis_unit_result = str(result.get("x_axis_unit", "energy (eV)"))
+    orders_result = tuple(int(order) for order in result.get("orders", ()))
+    unwrap_phase_result = bool(result.get("unwrap_phase"))
+    display_values = result.get("display_values", {})
+    harmonics = result.get("harmonics", {})
+    reference = result.get("reference", {})
+    if not isinstance(display_values, dict):
+        return []
+
+    complex_groups = [
+        ("", display_values),
+        ("sample", harmonics if isinstance(harmonics, dict) else {}),
+        ("reference", reference if isinstance(reference, dict) else {}),
+    ]
+
+    if energy_ev_array is None:
+        rows: list[dict[str, object]] = []
+        for order in orders_result:
+            row: dict[str, object] = {"harmonic": f"s{order}", "order": order}
+            for group_name, values_by_order in complex_groups:
+                if order not in values_by_order:
+                    continue
+                prefix = f"s{order}" if not group_name else f"s{order}_{group_name}"
+                value = complex(np.asarray(values_by_order[order], dtype=complex).item())
+                phase = float(phase_degrees(value, unwrap=False))
+                add_complex_row_fields(row, prefix, value, phase)
+            rows.append(row)
+        return rows
+
+    x_values, _ = axis_values(energy_ev_array, x_axis_unit_result)
+    wavelength_nm = np.asarray(wavelength_nm_from_energy_ev(energy_ev_array), dtype=float)
+    frequency_thz = np.asarray(frequency_thz_from_energy_ev(energy_ev_array), dtype=float)
+    wavenumber_cm = np.asarray(wavenumber_cm_from_energy_ev(energy_ev_array), dtype=float)
+    rows = []
+    phase_cache: dict[tuple[str, int], np.ndarray] = {}
+    value_cache: dict[tuple[str, int], np.ndarray] = {}
+    for group_name, values_by_order in complex_groups:
+        for order in orders_result:
+            if order not in values_by_order:
+                continue
+            cache_key = (group_name, order)
+            values = np.asarray(values_by_order[order], dtype=complex)
+            value_cache[cache_key] = values
+            phase_cache[cache_key] = np.asarray(
+                phase_degrees(values, unwrap=unwrap_phase_result),
+                dtype=float,
+            )
+
+    for row_index, energy_ev in enumerate(energy_ev_array):
+        row = {
+            "index": row_index,
+            "x_axis_value": float(x_values[row_index]),
+            "x_axis_unit": x_axis_unit_result,
+            "energy_ev": float(energy_ev),
+            "wavelength_nm": float(wavelength_nm[row_index]),
+            "frequency_thz": float(frequency_thz[row_index]),
+            "wavenumber_cm-1": float(wavenumber_cm[row_index]),
+        }
+        for group_name, _values_by_order in complex_groups:
+            for order in orders_result:
+                cache_key = (group_name, order)
+                if cache_key not in value_cache:
+                    continue
+                prefix = f"s{order}" if not group_name else f"s{order}_{group_name}"
+                add_complex_row_fields(
+                    row,
+                    prefix,
+                    complex(value_cache[cache_key][row_index]),
+                    float(phase_cache[cache_key][row_index]),
+                )
+        rows.append(row)
+    return rows
+
+
+def calculation_metadata_rows(result: dict[str, object]) -> list[dict[str, object]]:
+    energy_ev_result = result.get("energy_ev")
+    energy_ev_array = None if energy_ev_result is None else np.asarray(energy_ev_result, dtype=float)
+    x_axis_unit_result = str(result.get("x_axis_unit", "energy (eV)"))
+    rows: list[dict[str, object]] = [
+        {"property": "application", "value": "s-SNOM PDM/FDM"},
+        {"property": "creator", "value": APP_CREATOR},
+        {"property": "version", "value": APP_VERSION},
+        {"property": "exported_at", "value": datetime.now().isoformat(timespec="seconds")},
+        {"property": "model", "value": result.get("model_name", "")},
+        {"property": "orders", "value": ", ".join(f"s{order}" for order in result.get("orders", ()))},
+        {"property": "x_axis", "value": x_axis_unit_result},
+        {"property": "reference_normalized", "value": bool(result.get("normalize"))},
+        {"property": "unwrap_phase", "value": bool(result.get("unwrap_phase"))},
+        {"property": "signature", "value": result.get("signature", "")},
+    ]
+    if energy_ev_array is not None and energy_ev_array.size:
+        x_values, _ = axis_values(energy_ev_array, x_axis_unit_result)
+        rows.extend(
+            [
+                {"property": "calculation_points", "value": int(energy_ev_array.size)},
+                {"property": "min_energy_ev", "value": float(np.min(energy_ev_array))},
+                {"property": "max_energy_ev", "value": float(np.max(energy_ev_array))},
+                {"property": "min_x_axis_value", "value": float(np.min(x_values))},
+                {"property": "max_x_axis_value", "value": float(np.max(x_values))},
+            ]
+        )
+    return rows
+
+
+def calculation_settings_rows(payload: dict[str, object]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    simple_keys = (
+        "model_name",
+        "tip_radius",
+        "tip_material_key",
+        "tip_epsilon_model",
+        "fdm_tip_length",
+        "fdm_g_factor",
+        "fdm_charge_factor",
+        "fdm_quadrature_points",
+        "fdm_azimuth_count",
+        "z_min",
+        "amplitude",
+        "samples_per_period",
+        "orders",
+        "x_axis_unit",
+        "normalize",
+        "unwrap_phase",
+    )
+    for key in simple_keys:
+        if key in payload:
+            rows.append({"parameter": key, "value": export_cell_value(payload[key])})
+    energy = payload.get("energy_ev")
+    if energy is not None:
+        energy_array = np.asarray(energy, dtype=float)
+        if energy_array.size:
+            rows.extend(
+                [
+                    {"parameter": "calculation_points", "value": int(energy_array.size)},
+                    {"parameter": "energy_min_ev", "value": float(np.min(energy_array))},
+                    {"parameter": "energy_max_ev", "value": float(np.max(energy_array))},
+                ]
+            )
+    return rows
+
+
+def stack_export_rows(sample: SampleStack) -> list[dict[str, object]]:
+    rows = []
+    total_layers = len(sample.layers)
+    for index, layer in enumerate(sample.layers):
+        rows.append(
+            {
+                "slot": layer_slot_label(index, total_layers),
+                "material": layer.name,
+                "thickness_nm": "" if layer.thickness is None else float(layer.thickness),
+                "epsilon_summary": epsilon_summary(layer.epsilon),
+            }
+        )
+    return rows
+
+
+def write_xlsx_sheet(worksheet, rows: list[dict[str, object]]) -> None:
+    if not rows:
+        worksheet.append(["No data"])
+        return
+    headers = list(rows[0])
+    worksheet.append(headers)
+    for row in rows:
+        worksheet.append([export_cell_value(row.get(header, "")) for header in headers])
+    worksheet.freeze_panes = "A2"
+    try:
+        from openpyxl.utils import get_column_letter
+    except ImportError:
+        return
+    for column_index, header in enumerate(headers, start=1):
+        max_length = len(str(header))
+        for row in rows[:200]:
+            max_length = max(max_length, len(str(export_cell_value(row.get(header, "")))))
+        worksheet.column_dimensions[get_column_letter(column_index)].width = min(max(max_length + 2, 10), 42)
+
+
+def calculation_xlsx_bytes(result: dict[str, object], rows: list[dict[str, object]]) -> bytes:
+    try:
+        from openpyxl import Workbook
+    except ImportError as exc:
+        raise RuntimeError("Excel export requires openpyxl. Install the UI dependencies.") from exc
+
+    workbook = Workbook()
+    calculation_sheet = workbook.active
+    calculation_sheet.title = "calculation"
+    write_xlsx_sheet(calculation_sheet, rows)
+
+    metadata_sheet = workbook.create_sheet("metadata")
+    write_xlsx_sheet(metadata_sheet, calculation_metadata_rows(result))
+
+    settings_rows = result.get("export_settings", [])
+    if isinstance(settings_rows, list):
+        settings_sheet = workbook.create_sheet("settings")
+        write_xlsx_sheet(settings_sheet, settings_rows)
+
+    stack_rows = result.get("export_stack", [])
+    if isinstance(stack_rows, list):
+        stack_sheet = workbook.create_sheet("stack")
+        write_xlsx_sheet(stack_sheet, stack_rows)
+
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
+def calculation_export_basename(result: dict[str, object]) -> str:
+    model = re.sub(r"[^A-Za-z0-9]+", "_", str(result.get("model_name", "ssnom")).lower()).strip("_")
+    signature = str(result.get("signature", "latest"))[:8] or "latest"
+    return f"ssnom_{model}_calculation_{signature}"
+
+
+def render_calculation_export_controls(result: dict[str, object], rows: list[dict[str, object]]) -> None:
+    if not rows:
+        return
+    basename = calculation_export_basename(result)
+    csv_text = export_rows_csv(rows)
+    export_cols = st.columns([0.22, 0.24, 0.54], vertical_alignment="center")
+    export_cols[0].download_button(
+        "Export CSV",
+        data=csv_text.encode("utf-8-sig"),
+        file_name=f"{basename}.csv",
+        mime="text/csv",
+        width="stretch",
+        help="Download the calculated spectrum table.",
+    )
+    try:
+        xlsx_data = calculation_xlsx_bytes(result, rows)
+    except RuntimeError as exc:
+        export_cols[1].button("Export Excel", disabled=True, width="stretch", help=str(exc))
+    else:
+        export_cols[1].download_button(
+            "Export Excel",
+            data=xlsx_data,
+            file_name=f"{basename}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            width="stretch",
+            help="Download calculation, metadata, settings, and stack sheets.",
+        )
+    export_cols[2].caption(
+        "CSV exports the calculation table. Excel also includes metadata, settings, and stack sheets."
+    )
+
+
 def freeze_for_signature(value: object) -> object:
     if isinstance(value, dict):
         return {str(key): freeze_for_signature(item) for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))}
@@ -3525,6 +3811,7 @@ def render_calculation_result(result: dict[str, object]) -> None:
             },
             width="stretch",
         )
+        render_calculation_export_controls(result, calculation_export_rows(result))
         return
 
     x_values, x_label = axis_values(energy_ev_array, x_axis_unit_result)
@@ -3586,6 +3873,7 @@ def render_calculation_result(result: dict[str, object]) -> None:
         table[f"s{order}_phase_deg"] = np.asarray(
             phase_degrees(values, unwrap=unwrap_phase_result)
         )
+    render_calculation_export_controls(result, calculation_export_rows(result))
     st.dataframe(table, width="stretch")
 
 
@@ -4181,6 +4469,8 @@ if active_main_view == "Simulator":
                 "harmonics": harmonics,
                 "reference": reference,
                 "display_values": display_values,
+                "export_settings": calculation_settings_rows(calculation_payload),
+                "export_stack": stack_export_rows(sample),
             }
 
         calculation_result = st.session_state.get("calculation_result")
