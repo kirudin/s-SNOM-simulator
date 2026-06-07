@@ -23,6 +23,14 @@ python -m streamlit run app/streamlit_app.py
 
 ## 원클릭 설치/실행
 
+Windows에서 파일 하나만 받아 설치:
+
+```bat
+Download and Install s-SNOM Simulator.bat
+```
+
+이 파일은 GitHub에서 최신 앱 ZIP을 자동으로 내려받아 `%USERPROFILE%\Documents\s-SNOM simulator`에 설치하고 실행합니다. Git 설치는 필요하지 않지만 Python 3.10+는 필요합니다.
+
 macOS:
 
 ```bash
@@ -35,7 +43,7 @@ Windows:
 install_ssnom_simulator_windows.bat
 ```
 
-두 설치 파일은 프로젝트 내부에 `.venv`를 만들고 UI 의존성을 설치한 뒤 `http://localhost:8501/?view=simulator`를 엽니다.
+프로젝트 폴더 안의 설치 파일들은 내부에 `.venv`를 만들고 UI 의존성을 설치한 뒤 `http://localhost:8501/?view=simulator`를 엽니다.
 
 ## 현재 포함된 기능
 
