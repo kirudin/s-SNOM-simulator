@@ -105,6 +105,9 @@ MAIN_VIEW_FROM_QUERY = {value: label for label, value in MAIN_VIEW_QUERY_VALUES.
 DEFAULT_SWEEP_ENERGY_EV = (1.45, 1.90)
 EPSILON_MODEL_OPTIONS = ("Constant", "Lorentz oscillator", "Drude", "User defined")
 EPSILON_TYPE_OPTIONS = ("Isotropic", "Uniaxial", "Full 3x3")
+EPSILON_DAMPING_MIN_EV = 0.0
+EPSILON_DAMPING_STEP_EV = 0.0001
+EPSILON_DAMPING_FORMAT = "%.6g"
 PRINCIPAL_COMPONENTS = ("xx", "yy", "zz")
 TENSOR_COMPONENT_LABELS = (
     ("xx", 0, 0),
@@ -1260,8 +1263,10 @@ def render_epsilon_component_editor(
             )
             gamma_ev = osc_cols[1].number_input(
                 "gamma (eV)",
-                min_value=0.001,
+                min_value=EPSILON_DAMPING_MIN_EV,
                 value=gamma_ev,
+                step=EPSILON_DAMPING_STEP_EV,
+                format=EPSILON_DAMPING_FORMAT,
                 key=f"{key_prefix}_gamma_ev",
                 help=hint("gamma_ev"),
             )
@@ -1284,8 +1289,10 @@ def render_epsilon_component_editor(
             )
             gamma_ev = st.number_input(
                 "gamma (eV)",
-                min_value=0.001,
+                min_value=EPSILON_DAMPING_MIN_EV,
                 value=gamma_ev,
+                step=EPSILON_DAMPING_STEP_EV,
+                format=EPSILON_DAMPING_FORMAT,
                 key=f"{key_prefix}_gamma_ev",
                 help=hint("gamma_ev"),
             )
@@ -4188,8 +4195,10 @@ with st.sidebar:
             )
             tip_gamma_ev = st.number_input(
                 "tip gamma (eV)",
-                min_value=0.001,
+                min_value=EPSILON_DAMPING_MIN_EV,
                 value=tip_gamma_ev,
+                step=EPSILON_DAMPING_STEP_EV,
+                format=EPSILON_DAMPING_FORMAT,
                 help=hint("tip_gamma_ev"),
             )
         else:
