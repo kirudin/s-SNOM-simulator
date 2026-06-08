@@ -29,7 +29,7 @@ Windows에서 파일 하나만 받아 설치:
 s-SNOM Simulator Windows One-Click.bat
 ```
 
-첫 실행 때 GitHub에서 최신 앱 ZIP을 자동으로 내려받아 `%USERPROFILE%\Documents\s-SNOM simulator`에 설치하고 실행합니다. 이후부터는 같은 파일을 더블클릭하면 기존 설치를 재사용해서 바로 실행합니다. Git 설치는 필요하지 않지만 Python 3.10+는 필요합니다.
+첫 실행 때 GitHub에서 최신 앱 ZIP을 자동으로 내려받아 `%USERPROFILE%\Documents\s-SNOM simulator`에 설치하고 실행합니다. 이후부터는 같은 파일을 더블클릭하면 GitHub 최신 버전을 확인하고, 업데이트가 있을 때만 사용자에게 `Update now? [y/N]`를 묻습니다. 사용자가 승인한 경우에만 앱 코드가 업데이트되고, `.venv`, `user_materials.json`, `outputs`, `work`, `backups`는 보존됩니다. 인터넷이 없으면 업데이트 확인을 건너뛰고 기존 설치를 실행합니다. Git 설치는 필요하지 않지만 Python 3.10+는 필요합니다.
 
 macOS에서 파일 하나만 받아 설치:
 
@@ -39,9 +39,9 @@ s-SNOM Simulator macOS One-Click.command
 
 `.bat`은 Windows 전용입니다. macOS에서는 같은 역할을 하는 `.command` 파일을 더블클릭합니다.
 
-첫 실행 때 GitHub에서 최신 앱 ZIP을 자동으로 내려받아 `$HOME/Documents/s-SNOM simulator`에 설치하고 실행합니다. 이후부터는 같은 파일을 더블클릭하면 기존 설치를 재사용해서 바로 실행합니다. Python 3.10+는 필요합니다.
+첫 실행 때 GitHub에서 최신 앱 ZIP을 자동으로 내려받아 `$HOME/Documents/s-SNOM simulator`에 설치하고 실행합니다. 이후부터는 같은 파일을 더블클릭하면 GitHub 최신 버전을 확인하고, 업데이트가 있을 때만 사용자에게 `Update now? [y/N]`를 묻습니다. 사용자가 승인한 경우에만 앱 코드가 업데이트되고, `.venv`, `user_materials.json`, `outputs`, `work`, `backups`는 보존됩니다. 인터넷이 없으면 업데이트 확인을 건너뛰고 기존 설치를 실행합니다. Python 3.10+는 필요합니다.
 
-두 원클릭 파일은 내부에 `.venv`를 만들고 UI 의존성을 설치한 뒤 `http://localhost:8501/?view=simulator`를 엽니다.
+두 원클릭 파일은 설치 상태를 `.ssnom_install.json`에 저장하고, 내부에 `.venv`를 만든 뒤 UI 의존성을 설치하여 `http://localhost:8501/?view=simulator`를 엽니다.
 
 ## 현재 포함된 기능
 

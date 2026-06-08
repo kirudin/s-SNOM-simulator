@@ -10,5 +10,6 @@ outputs/*
 work/*
 !work/.gitkeep
 backups/
+.ssnom_install.json
 *.log
 *.tmp

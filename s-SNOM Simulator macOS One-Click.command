@@ -2,12 +2,17 @@
 
 set -euo pipefail
 
+REPO_URL="https://github.com/kirudin/s-SNOM-simulator.git"
 REPO_ZIP="https://github.com/kirudin/s-SNOM-simulator/archive/refs/heads/main.zip"
+COMMIT_API="https://api.github.com/repos/kirudin/s-SNOM-simulator/commits/main"
+APP_VERSION="0.1 V"
 INSTALL_DIR="${HOME}/Documents/s-SNOM simulator"
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ssnom_installer.XXXXXX")"
 ZIP_FILE="${TEMP_DIR}/ssnom-simulator.zip"
 EXTRACT_DIR="${TEMP_DIR}/extract"
 SOURCE_DIR="${EXTRACT_DIR}/s-SNOM-simulator-main"
+BACKUP_DIR="${TEMP_DIR}/backup"
+MANIFEST_FILE="${INSTALL_DIR}/.ssnom_install.json"
 APP_ENTRY="${INSTALL_DIR}/app/streamlit_app.py"
 
 cleanup() {
@@ -18,7 +23,7 @@ trap cleanup EXIT
 echo "s-SNOM Simulator macOS One-Click"
 echo
 echo "This one-click launcher installs the app on first run,"
-echo "reuses the local installation afterward, and opens the local app."
+echo "checks for GitHub updates, and opens the local app."
 echo
 echo "Local app folder:"
 echo "  ${INSTALL_DIR}"
@@ -38,9 +43,105 @@ if [[ -z "${PYTHON_BIN}" ]]; then
   fi
 fi
 
+read_installed_sha() {
+  "${PYTHON_BIN}" - "${MANIFEST_FILE}" <<'PY' 2>/dev/null || true
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+if path.exists():
+    print(json.loads(path.read_text(encoding="utf-8")).get("commit_sha", ""))
+PY
+}
+
+fetch_latest_sha() {
+  curl -fsSL --connect-timeout 5 "${COMMIT_API}" \
+    | "${PYTHON_BIN}" -c 'import json, sys; print(json.load(sys.stdin).get("sha", ""))'
+}
+
+write_manifest() {
+  "${PYTHON_BIN}" - "${MANIFEST_FILE}" "${LATEST_SHA:-unknown}" "${APP_VERSION}" "${REPO_URL}" <<'PY'
+import datetime
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+payload = {
+    "application": "s-SNOM simulator",
+    "app_version": sys.argv[3],
+    "repo_url": sys.argv[4],
+    "branch": "main",
+    "commit_sha": sys.argv[2] or "unknown",
+    "installed_at": datetime.datetime.now().isoformat(timespec="seconds"),
+}
+path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+PY
+}
+
+remove_deprecated_files() {
+  rm -f \
+    "${INSTALL_DIR}/Download and Install s-SNOM Simulator.bat" \
+    "${INSTALL_DIR}/Download and Install s-SNOM Simulator.command" \
+    "${INSTALL_DIR}/Install s-SNOM Simulator.command" \
+    "${INSTALL_DIR}/Run s-SNOM Simulator.command" \
+    "${INSTALL_DIR}/install_ssnom_simulator_windows.bat" \
+    "${INSTALL_DIR}/run_ssnom_simulator.bat" \
+    "${INSTALL_DIR}/macOS One-Click Installer.command" \
+    "${INSTALL_DIR}/dist/ssnom-simulator-macos-installer.zip" \
+    "${INSTALL_DIR}/dist/ssnom-simulator-macos-one-file-installer.zip" \
+    "${INSTALL_DIR}/dist/ssnom-simulator-windows-installer.zip"
+  rmdir "${INSTALL_DIR}/dist" 2>/dev/null || true
+}
+
+copy_app_files() {
+  rsync -a \
+    --exclude ".git" \
+    --exclude ".venv" \
+    --exclude "venv" \
+    --exclude "env" \
+    --exclude "outputs" \
+    --exclude "work" \
+    --exclude "backups" \
+    --exclude "user_materials.json" \
+    --exclude ".ssnom_install.json" \
+    "${SOURCE_DIR}/" "${INSTALL_DIR}/"
+}
+
+SHOULD_DOWNLOAD=0
+HAS_INSTALL=0
+LATEST_SHA=""
+
 if [[ -f "${APP_ENTRY}" ]]; then
-  echo "Existing installation found. Skipping download."
+  HAS_INSTALL=1
+  echo "Existing installation found."
+  INSTALLED_SHA="$(read_installed_sha)"
+  if LATEST_SHA="$(fetch_latest_sha 2>/dev/null)"; then
+    if [[ -z "${INSTALLED_SHA}" ]]; then
+      echo "Installed version is unknown."
+      read "?A newer version may be available. Update now? [y/N] " UPDATE_CHOICE
+      [[ "${UPDATE_CHOICE:l}" == "y" ]] && SHOULD_DOWNLOAD=1
+    elif [[ "${INSTALLED_SHA}" != "${LATEST_SHA}" ]]; then
+      echo
+      echo "Update available."
+      echo "Installed: ${INSTALLED_SHA}"
+      echo "Latest:    ${LATEST_SHA}"
+      read "?Update now? [y/N] " UPDATE_CHOICE
+      [[ "${UPDATE_CHOICE:l}" == "y" ]] && SHOULD_DOWNLOAD=1
+    else
+      echo "Already up to date."
+    fi
+  else
+    echo "Could not check GitHub updates. Offline or GitHub is unreachable."
+    echo "Launching the installed local app."
+  fi
 else
+  echo "No local installation found. First install needs internet access."
+  SHOULD_DOWNLOAD=1
+fi
+
+if [[ "${SHOULD_DOWNLOAD}" == "1" ]]; then
   if ! command -v curl >/dev/null 2>&1; then
     echo "curl was not found. macOS should include curl by default."
     read "?Press Return to close..."
@@ -53,32 +154,81 @@ else
     exit 1
   fi
 
-  echo "Downloading s-SNOM simulator..."
-  curl -L "${REPO_ZIP}" -o "${ZIP_FILE}"
-
-  echo "Extracting app files..."
-  mkdir -p "${EXTRACT_DIR}"
-  unzip -q "${ZIP_FILE}" -d "${EXTRACT_DIR}"
-
-  if [[ ! -d "${SOURCE_DIR}" ]]; then
-    echo "Could not find the extracted app folder:"
-    echo "  ${SOURCE_DIR}"
-    read "?Press Return to close..."
-    exit 1
+  if [[ -z "${LATEST_SHA}" ]]; then
+    LATEST_SHA="$(fetch_latest_sha 2>/dev/null || true)"
   fi
+  [[ -z "${LATEST_SHA}" ]] && LATEST_SHA="unknown"
 
-  mkdir -p "${INSTALL_DIR}"
+  echo "Downloading s-SNOM simulator..."
+  if ! curl -fL "${REPO_ZIP}" -o "${ZIP_FILE}"; then
+    if [[ "${HAS_INSTALL}" == "1" ]]; then
+      echo "Update download failed. Launching the installed local app."
+    else
+      echo "First install failed. Connect to the internet and run this file again."
+      read "?Press Return to close..."
+      exit 1
+    fi
+  else
 
-  echo "Copying files to the local app folder..."
-  rsync -a \
-    --exclude ".git" \
-    --exclude ".venv" \
-    --exclude "venv" \
-    --exclude "env" \
-    --exclude "outputs" \
-    --exclude "work" \
-    --exclude "backups" \
-    "${SOURCE_DIR}/" "${INSTALL_DIR}/"
+    echo "Extracting app files..."
+    mkdir -p "${EXTRACT_DIR}"
+    if ! unzip -q "${ZIP_FILE}" -d "${EXTRACT_DIR}"; then
+      if [[ "${HAS_INSTALL}" == "1" ]]; then
+        echo "Update extraction failed. Launching the installed local app."
+      else
+        echo "First install failed. Connect to the internet and run this file again."
+        read "?Press Return to close..."
+        exit 1
+      fi
+    elif [[ ! -d "${SOURCE_DIR}" ]]; then
+      echo "Could not find the extracted app folder:"
+      echo "  ${SOURCE_DIR}"
+      if [[ "${HAS_INSTALL}" != "1" ]]; then
+        read "?Press Return to close..."
+        exit 1
+      fi
+    else
+      mkdir -p "${INSTALL_DIR}"
+
+      if [[ "${HAS_INSTALL}" == "1" ]]; then
+        echo "Backing up installed app code before update..."
+        rsync -a \
+          --exclude ".git" \
+          --exclude ".venv" \
+          --exclude "venv" \
+          --exclude "env" \
+          --exclude "outputs" \
+          --exclude "work" \
+          --exclude "backups" \
+          --exclude "user_materials.json" \
+          --exclude ".ssnom_install.json" \
+          "${INSTALL_DIR}/" "${BACKUP_DIR}/"
+      fi
+
+      echo "Copying files to the local app folder..."
+      if ! copy_app_files; then
+        echo "File copy failed."
+        if [[ "${HAS_INSTALL}" == "1" && -d "${BACKUP_DIR}" ]]; then
+          echo "Restoring previous app files..."
+          rsync -a "${BACKUP_DIR}/" "${INSTALL_DIR}/"
+        else
+          read "?Press Return to close..."
+          exit 1
+        fi
+      else
+        remove_deprecated_files
+        write_manifest
+        HAS_INSTALL=1
+      fi
+    fi
+  fi
+fi
+
+if [[ ! -f "${APP_ENTRY}" ]]; then
+  echo "App files were not found:"
+  echo "  ${APP_ENTRY}"
+  read "?Press Return to close..."
+  exit 1
 fi
 
 echo
