@@ -3424,6 +3424,18 @@ def add_complex_row_fields(
     row[f"{prefix}_phase_deg"] = float(phase_deg)
 
 
+def export_sweep_array(values: object, sweep_shape: tuple[int, ...]) -> np.ndarray:
+    array = np.asarray(values, dtype=complex)
+    if array.shape == sweep_shape:
+        return array
+    try:
+        return np.broadcast_to(array, sweep_shape).astype(complex, copy=False)
+    except ValueError as exc:
+        raise ValueError(
+            f"export value shape {array.shape} cannot be aligned to sweep shape {sweep_shape}"
+        ) from exc
+
+
 def calculation_export_rows(result: dict[str, object]) -> list[dict[str, object]]:
     energy_ev_result = result.get("energy_ev")
     energy_ev_array = None if energy_ev_result is None else np.asarray(energy_ev_result, dtype=float)
@@ -3468,7 +3480,7 @@ def calculation_export_rows(result: dict[str, object]) -> list[dict[str, object]
             if order not in values_by_order:
                 continue
             cache_key = (group_name, order)
-            values = np.asarray(values_by_order[order], dtype=complex)
+            values = export_sweep_array(values_by_order[order], energy_ev_array.shape)
             value_cache[cache_key] = values
             phase_cache[cache_key] = np.asarray(
                 phase_degrees(values, unwrap=unwrap_phase_result),
