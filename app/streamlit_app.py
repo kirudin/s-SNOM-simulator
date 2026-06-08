@@ -9,6 +9,7 @@ import io
 import json
 import re
 import sys
+from time import perf_counter
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -3536,6 +3537,12 @@ def calculation_metadata_rows(result: dict[str, object]) -> list[dict[str, objec
         {"property": "unwrap_phase", "value": bool(result.get("unwrap_phase"))},
         {"property": "signature", "value": result.get("signature", "")},
     ]
+    if "estimated_seconds" in result:
+        rows.append({"property": "estimated_seconds", "value": float(result["estimated_seconds"])})
+    if "elapsed_seconds" in result:
+        rows.append({"property": "elapsed_seconds", "value": float(result["elapsed_seconds"])})
+    if "work_units" in result:
+        rows.append({"property": "estimated_work_units", "value": float(result["work_units"])})
     if energy_ev_array is not None and energy_ev_array.size:
         x_values, _ = axis_values(energy_ev_array, x_axis_unit_result)
         rows.extend(
@@ -3715,6 +3722,64 @@ def freeze_for_signature(value: object) -> object:
 def calculation_signature(payload: dict[str, object]) -> str:
     encoded = json.dumps(freeze_for_signature(payload), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def format_duration(seconds: float | None) -> str:
+    if seconds is None or not np.isfinite(seconds) or seconds < 0:
+        return "unknown"
+    if seconds < 1:
+        return f"{seconds * 1000:.0f} ms"
+    if seconds < 60:
+        return f"{seconds:.1f} s"
+    minutes = seconds / 60
+    if minutes < 60:
+        return f"{minutes:.1f} min"
+    return f"{minutes / 60:.1f} h"
+
+
+def calculation_work_units(payload: dict[str, object], sample: SampleStack) -> float:
+    energy = payload.get("energy_ev")
+    points = int(np.asarray(energy).size) if energy is not None else 1
+    samples = int(payload.get("samples_per_period", 1024))
+    model = str(payload.get("model_name", "PDM"))
+    sample_layers = max(len(sample.layers), 1)
+    reference_layers = 3
+
+    if model == "FDM":
+        q_points = int(payload.get("fdm_quadrature_points", 32))
+        sample_azimuth = int(payload.get("fdm_azimuth_count", 1)) if sample.needs_azimuth_average else 1
+        reference_azimuth = 1
+        sample_layer_factor = max(sample_layers - 1, 1)
+        reference_layer_factor = 2
+        tensor_factor = 2.4 if sample.needs_azimuth_average else 1.0
+        sample_cost = sample_azimuth * sample_layer_factor * tensor_factor
+        reference_cost = reference_azimuth * reference_layer_factor
+        return max(points * samples * q_points * (sample_cost + reference_cost) / 1_000_000, 0.001)
+
+    layer_factor = max(sample_layers - 1, 1) + reference_layers - 1
+    orders_factor = max(len(tuple(payload.get("orders", (2, 3)))), 1)
+    return max(points * (layer_factor + 0.02 * samples * orders_factor) / 1000, 0.001)
+
+
+def estimate_calculation_seconds(payload: dict[str, object], sample: SampleStack) -> tuple[float, float]:
+    model = str(payload.get("model_name", "PDM"))
+    work_units = calculation_work_units(payload, sample)
+    calibration_key = f"calculation_seconds_per_unit_{model}"
+    default_seconds_per_unit = 0.0035 if model == "FDM" else 0.012
+    seconds_per_unit = float(st.session_state.get(calibration_key, default_seconds_per_unit))
+    return max(work_units * seconds_per_unit, 0.05), work_units
+
+
+def update_calculation_time_calibration(model_name: str, work_units: float, elapsed_seconds: float) -> None:
+    if work_units <= 0 or elapsed_seconds <= 0:
+        return
+    calibration_key = f"calculation_seconds_per_unit_{model_name}"
+    measured = elapsed_seconds / work_units
+    previous = st.session_state.get(calibration_key)
+    if previous is None:
+        st.session_state[calibration_key] = measured
+    else:
+        st.session_state[calibration_key] = 0.65 * float(previous) + 0.35 * measured
 
 
 def compute_harmonics(
@@ -4400,6 +4465,7 @@ if active_main_view == "Simulator":
         "unwrap_phase": unwrap_phase,
     }
     current_signature = calculation_signature(calculation_payload)
+    estimated_seconds, estimated_work_units = estimate_calculation_seconds(calculation_payload, sample)
 
     with top_cols[1]:
         visual_cols = st.columns([0.62, 0.38], vertical_alignment="top")
@@ -4428,7 +4494,8 @@ if active_main_view == "Simulator":
             help="Run the PDM/FDM spectrum using the current parameters.",
         )
         apply_cols[1].caption(
-            "Preview updates immediately. Spectra use the last applied calculation."
+            f"Estimated time: ~{format_duration(estimated_seconds)}. "
+            "Preview updates immediately; spectra use the last applied calculation."
         )
 
         if apply_requested:
@@ -4456,7 +4523,10 @@ if active_main_view == "Simulator":
                 tip = PointDipoleModel(tip_radius=tip_radius, epsilon_tip=epsilon_tip)
 
             sweep_shape = energy_ev.shape if energy_ev is not None else None
-            with st.spinner(f"Calculating {model_name} response..."):
+            calculation_started = perf_counter()
+            with st.spinner(
+                f"Calculating {model_name} response... estimated ~{format_duration(estimated_seconds)}"
+            ):
                 harmonics = compute_harmonics(
                     sample,
                     tip,
@@ -4475,6 +4545,8 @@ if active_main_view == "Simulator":
                     samples_per_period,
                     sweep_shape=sweep_shape,
                 )
+            elapsed_seconds = perf_counter() - calculation_started
+            update_calculation_time_calibration(model_name, estimated_work_units, elapsed_seconds)
             display_values = {
                 order: harmonics[order] / reference[order] if normalize else harmonics[order]
                 for order in orders
@@ -4492,6 +4564,9 @@ if active_main_view == "Simulator":
                 "display_values": display_values,
                 "export_settings": calculation_settings_rows(calculation_payload),
                 "export_stack": stack_export_rows(sample),
+                "estimated_seconds": estimated_seconds,
+                "elapsed_seconds": elapsed_seconds,
+                "work_units": estimated_work_units,
             }
 
         calculation_result = st.session_state.get("calculation_result")
@@ -4512,6 +4587,10 @@ if active_main_view == "Simulator":
                     unsafe_allow_html=True,
                 )
             st.caption(f"Last applied model: {calculation_result.get('model_name', 'unknown')}")
+            if "elapsed_seconds" in calculation_result:
+                st.caption(
+                    f"Last calculation time: {format_duration(float(calculation_result['elapsed_seconds']))}"
+                )
 
     calculation_result = st.session_state.get("calculation_result")
     if calculation_result is not None:
