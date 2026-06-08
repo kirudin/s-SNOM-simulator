@@ -5,34 +5,34 @@ set "REPO_URL=https://github.com/kirudin/s-SNOM-simulator.git"
 set "REPO_ZIP=https://github.com/kirudin/s-SNOM-simulator/archive/refs/heads/main.zip"
 set "COMMIT_API=https://api.github.com/repos/kirudin/s-SNOM-simulator/commits/main"
 set "APP_VERSION=0.1 V"
-set "INSTALL_DIR=%USERPROFILE%\Documents\s-SNOM simulator"
+set "DEFAULT_INSTALL_DIR=%USERPROFILE%\Documents\s-SNOM simulator"
+set "CONFIG_DIR=%APPDATA%\s-SNOM Simulator"
+set "CONFIG_FILE=%CONFIG_DIR%\launcher_config.json"
 set "TEMP_DIR=%TEMP%\ssnom_installer_%RANDOM%%RANDOM%"
 set "ZIP_FILE=%TEMP_DIR%\ssnom-simulator.zip"
 set "EXTRACT_DIR=%TEMP_DIR%\extract"
 set "SOURCE_DIR=%EXTRACT_DIR%\s-SNOM-simulator-main"
 set "BACKUP_DIR=%TEMP_DIR%\backup"
-set "MANIFEST_FILE=%INSTALL_DIR%\.ssnom_install.json"
+set "INSTALL_DIR="
+set "MANIFEST_FILE="
+set "APP_ENTRY="
+set "VENV_DIR="
+set "HAS_INSTALL=0"
+set "SHOULD_DOWNLOAD=0"
+set "LATEST_SHA="
+set "INSTALLED_SHA="
+set "CONFIG_INSTALL_DIR="
+
 if "%SSNOM_PORT%"=="" (
   set "PORT=8501"
 ) else (
   set "PORT=%SSNOM_PORT%"
 )
 set "APP_URL=http://localhost:%PORT%/?view=simulator"
-set "VENV_DIR=%INSTALL_DIR%\.venv"
-set "APP_ENTRY=%INSTALL_DIR%\app\streamlit_app.py"
-set "HAS_INSTALL=0"
-set "SHOULD_DOWNLOAD=0"
-set "LATEST_SHA="
-set "INSTALLED_SHA="
 
 echo s-SNOM Simulator Windows One-Click
 echo.
-echo This one-click launcher installs the app on first run,
-echo checks for GitHub updates, and opens:
-echo   %APP_URL%
-echo.
-echo Local app folder:
-echo   %INSTALL_DIR%
+echo First run installs the app. Later runs launch it and ask before updates.
 echo.
 
 where python >nul 2>nul
@@ -43,6 +43,38 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+
+if defined SSNOM_INSTALL_DIR (
+  set "INSTALL_DIR=%SSNOM_INSTALL_DIR%"
+  call :NormalizeInstallDir
+  call :RefreshInstallPaths
+  call :WriteLauncherConfig
+) else (
+  call :ReadLauncherConfig
+  if defined CONFIG_INSTALL_DIR (
+    set "INSTALL_DIR=!CONFIG_INSTALL_DIR!"
+    call :NormalizeInstallDir
+    call :RefreshInstallPaths
+    echo Saved installation folder:
+    echo   !INSTALL_DIR!
+    if not exist "!APP_ENTRY!" (
+      echo The saved installation folder does not contain the app files.
+      set /p "REINSTALL_CHOICE=Install again in this folder? [Y/n] "
+      if /I "!REINSTALL_CHOICE!"=="N" (
+        call :ChooseInstallDir
+      ) else (
+        call :WriteLauncherConfig
+      )
+    )
+  ) else (
+    call :ChooseInstallDir
+  )
+)
+
+echo.
+echo Local app folder:
+echo   %INSTALL_DIR%
+echo.
 
 if exist "%APP_ENTRY%" set "HAS_INSTALL=1"
 
@@ -142,6 +174,51 @@ python -m streamlit run app\streamlit_app.py --server.port %PORT% --server.headl
 endlocal
 exit /b 0
 
+:RefreshInstallPaths
+set "MANIFEST_FILE=%INSTALL_DIR%\.ssnom_install.json"
+set "APP_ENTRY=%INSTALL_DIR%\app\streamlit_app.py"
+set "VENV_DIR=%INSTALL_DIR%\.venv"
+exit /b 0
+
+:NormalizeInstallDir
+for /f "usebackq delims=" %%P in (`python -c "import os,pathlib,sys; p=os.path.expandvars(os.path.expanduser(sys.argv[1])); print(pathlib.Path(p).resolve(strict=False))" "%INSTALL_DIR%" 2^>nul`) do set "INSTALL_DIR=%%P"
+exit /b 0
+
+:ChooseInstallDir
+echo Default installation folder:
+echo   %DEFAULT_INSTALL_DIR%
+set /p "USE_DEFAULT=Use this folder? [Y/n] "
+if /I "%USE_DEFAULT%"=="N" goto CustomInstallDir
+set "INSTALL_DIR=%DEFAULT_INSTALL_DIR%"
+call :NormalizeInstallDir
+call :RefreshInstallPaths
+call :WriteLauncherConfig
+exit /b 0
+
+:CustomInstallDir
+set "CUSTOM_DIR="
+set /p "CUSTOM_DIR=Enter installation folder: "
+if not defined CUSTOM_DIR (
+  echo Please enter a folder path.
+  goto CustomInstallDir
+)
+set "INSTALL_DIR=%CUSTOM_DIR%"
+call :NormalizeInstallDir
+call :RefreshInstallPaths
+call :WriteLauncherConfig
+exit /b 0
+
+:ReadLauncherConfig
+set "CONFIG_INSTALL_DIR="
+if not exist "%CONFIG_FILE%" exit /b 0
+for /f "usebackq delims=" %%P in (`python -c "import json,pathlib,sys; p=pathlib.Path(sys.argv[1]); print(json.loads(p.read_text(encoding='utf-8')).get('install_dir','') if p.exists() else '')" "%CONFIG_FILE%" 2^>nul`) do set "CONFIG_INSTALL_DIR=%%P"
+exit /b 0
+
+:WriteLauncherConfig
+if not exist "%CONFIG_DIR%" mkdir "%CONFIG_DIR%" >nul 2>nul
+python -c "import datetime,json,pathlib,sys; p=pathlib.Path(sys.argv[1]); payload={'application':'s-SNOM simulator','launcher_version':sys.argv[3],'repo_url':sys.argv[4],'install_dir':sys.argv[2],'updated_at':datetime.datetime.now().isoformat(timespec='seconds')}; p.write_text(json.dumps(payload,indent=2), encoding='utf-8')" "%CONFIG_FILE%" "%INSTALL_DIR%" "%APP_VERSION%" "%REPO_URL%" >nul 2>nul
+exit /b 0
+
 :ReadInstalledSha
 set "INSTALLED_SHA="
 if not exist "%MANIFEST_FILE%" exit /b 0
@@ -202,6 +279,7 @@ if errorlevel 8 (
 
 call :RemoveDeprecatedFiles
 call :WriteManifest
+call :WriteLauncherConfig
 set "HAS_INSTALL=1"
 exit /b 0
 
@@ -221,6 +299,6 @@ exit /b 0
 
 :WriteManifest
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$manifest = [ordered]@{ application = 's-SNOM simulator'; app_version = '%APP_VERSION%'; repo_url = '%REPO_URL%'; branch = 'main'; commit_sha = '%LATEST_SHA%'; installed_at = (Get-Date).ToString('s') };" ^
+  "$manifest = [ordered]@{ application = 's-SNOM simulator'; app_version = '%APP_VERSION%'; repo_url = '%REPO_URL%'; branch = 'main'; commit_sha = '%LATEST_SHA%'; install_dir = '%INSTALL_DIR%'; installed_at = (Get-Date).ToString('s') };" ^
   "$manifest | ConvertTo-Json | Set-Content -Path '%MANIFEST_FILE%' -Encoding UTF8"
 exit /b 0

@@ -29,7 +29,7 @@ For Windows, download and run:
 s-SNOM Simulator Windows One-Click.bat
 ```
 
-On first run, the launcher downloads the latest GitHub ZIP, installs the app to `%USERPROFILE%\Documents\s-SNOM simulator`, and starts the local app. On later runs, it checks GitHub for updates and asks `Update now? [y/N]` only when a newer version is available. Updates are applied only after user approval. The `.venv`, `user_materials.json`, `outputs`, `work`, and `backups` paths are preserved. If the computer is offline, the launcher skips the update check and starts the installed local app. Git is not required, but Python 3.10+ is required.
+On first run, the launcher asks for an installation folder, downloads the latest GitHub ZIP, installs the app, remembers the chosen path in `%APPDATA%\s-SNOM Simulator\launcher_config.json`, and starts the local app. On later runs, it uses the saved installation folder, checks GitHub for updates, and asks `Update now? [y/N]` only when a newer version is available. Updates are applied only after user approval. The `.venv`, `user_materials.json`, `outputs`, `work`, and `backups` paths are preserved. If the computer is offline, the launcher skips the update check and starts the installed local app. Git is not required, but Python 3.10+ is required.
 
 For macOS, download and run:
 
@@ -39,7 +39,19 @@ s-SNOM Simulator macOS One-Click.command
 
 The `.bat` file is for Windows only. On macOS, double-click the `.command` file instead.
 
-On first run, the launcher downloads the latest GitHub ZIP, installs the app to `$HOME/Documents/s-SNOM simulator`, and starts the local app. On later runs, it checks GitHub for updates and asks `Update now? [y/N]` only when a newer version is available. Updates are applied only after user approval. The `.venv`, `user_materials.json`, `outputs`, `work`, and `backups` paths are preserved. If the computer is offline, the launcher skips the update check and starts the installed local app. Python 3.10+ is required.
+On first run, the launcher asks for an installation folder, downloads the latest GitHub ZIP, installs the app, remembers the chosen path in `~/Library/Application Support/s-SNOM Simulator/launcher_config.json`, and starts the local app. On later runs, it uses the saved installation folder, checks GitHub for updates, and asks `Update now? [y/N]` only when a newer version is available. Updates are applied only after user approval. The `.venv`, `user_materials.json`, `outputs`, `work`, and `backups` paths are preserved. If the computer is offline, the launcher skips the update check and starts the installed local app. Python 3.10+ is required.
+
+If macOS says the `.command` file cannot be opened because it does not have access privileges, the file lost its executable permission during download. Open Terminal and run:
+
+```bash
+chmod +x "/path/to/s-SNOM Simulator macOS One-Click.command"
+```
+
+Then double-click the `.command` file again. If macOS still blocks the downloaded file, remove the download quarantine flag once:
+
+```bash
+xattr -d com.apple.quarantine "/path/to/s-SNOM Simulator macOS One-Click.command"
+```
 
 Both one-click launchers store installation metadata in `.ssnom_install.json`, create a local `.venv`, install the UI dependencies, and open `http://localhost:8501/?view=simulator`.
 

@@ -6,14 +6,18 @@ REPO_URL="https://github.com/kirudin/s-SNOM-simulator.git"
 REPO_ZIP="https://github.com/kirudin/s-SNOM-simulator/archive/refs/heads/main.zip"
 COMMIT_API="https://api.github.com/repos/kirudin/s-SNOM-simulator/commits/main"
 APP_VERSION="0.1 V"
-INSTALL_DIR="${HOME}/Documents/s-SNOM simulator"
+DEFAULT_INSTALL_DIR="${HOME}/Documents/s-SNOM simulator"
+CONFIG_DIR="${HOME}/Library/Application Support/s-SNOM Simulator"
+CONFIG_FILE="${CONFIG_DIR}/launcher_config.json"
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ssnom_installer.XXXXXX")"
 ZIP_FILE="${TEMP_DIR}/ssnom-simulator.zip"
 EXTRACT_DIR="${TEMP_DIR}/extract"
 SOURCE_DIR="${EXTRACT_DIR}/s-SNOM-simulator-main"
 BACKUP_DIR="${TEMP_DIR}/backup"
-MANIFEST_FILE="${INSTALL_DIR}/.ssnom_install.json"
-APP_ENTRY="${INSTALL_DIR}/app/streamlit_app.py"
+INSTALL_DIR=""
+MANIFEST_FILE=""
+APP_ENTRY=""
+VENV_DIR=""
 
 cleanup() {
   rm -rf "${TEMP_DIR}"
@@ -22,11 +26,7 @@ trap cleanup EXIT
 
 echo "s-SNOM Simulator macOS One-Click"
 echo
-echo "This one-click launcher installs the app on first run,"
-echo "checks for GitHub updates, and opens the local app."
-echo
-echo "Local app folder:"
-echo "  ${INSTALL_DIR}"
+echo "First run installs the app. Later runs launch it and ask before updates."
 echo
 
 PYTHON_BIN="${PYTHON:-}"
@@ -42,6 +42,107 @@ if [[ -z "${PYTHON_BIN}" ]]; then
     exit 1
   fi
 fi
+
+normalize_path() {
+  local raw_path="$1"
+  raw_path="${raw_path/#\~/${HOME}}"
+  "${PYTHON_BIN}" - "${raw_path}" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1]).expanduser()
+if not path.is_absolute():
+    path = pathlib.Path.cwd() / path
+print(path.resolve(strict=False))
+PY
+}
+
+refresh_install_paths() {
+  MANIFEST_FILE="${INSTALL_DIR}/.ssnom_install.json"
+  APP_ENTRY="${INSTALL_DIR}/app/streamlit_app.py"
+  VENV_DIR="${INSTALL_DIR}/.venv"
+}
+
+read_launcher_config() {
+  "${PYTHON_BIN}" - "${CONFIG_FILE}" <<'PY' 2>/dev/null || true
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+if path.exists():
+    print(json.loads(path.read_text(encoding="utf-8")).get("install_dir", ""))
+PY
+}
+
+write_launcher_config() {
+  mkdir -p "${CONFIG_DIR}"
+  "${PYTHON_BIN}" - "${CONFIG_FILE}" "${INSTALL_DIR}" "${APP_VERSION}" "${REPO_URL}" <<'PY'
+import datetime
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+payload = {
+    "application": "s-SNOM simulator",
+    "launcher_version": sys.argv[3],
+    "repo_url": sys.argv[4],
+    "install_dir": sys.argv[2],
+    "updated_at": datetime.datetime.now().isoformat(timespec="seconds"),
+}
+path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+PY
+}
+
+choose_install_dir() {
+  echo "Default installation folder:"
+  echo "  ${DEFAULT_INSTALL_DIR}"
+  read "?Use this folder? [Y/n] " USE_DEFAULT
+  if [[ "${USE_DEFAULT:l}" == "n" ]]; then
+    while true; do
+      read "?Enter installation folder: " CUSTOM_DIR
+      if [[ -n "${CUSTOM_DIR// }" ]]; then
+        INSTALL_DIR="$(normalize_path "${CUSTOM_DIR}")"
+        break
+      fi
+      echo "Please enter a folder path."
+    done
+  else
+    INSTALL_DIR="$(normalize_path "${DEFAULT_INSTALL_DIR}")"
+  fi
+  refresh_install_paths
+  write_launcher_config
+}
+
+load_or_choose_install_dir() {
+  if [[ -n "${SSNOM_INSTALL_DIR:-}" ]]; then
+    INSTALL_DIR="$(normalize_path "${SSNOM_INSTALL_DIR}")"
+    refresh_install_paths
+    write_launcher_config
+    return
+  fi
+
+  local configured_dir
+  configured_dir="$(read_launcher_config)"
+  if [[ -n "${configured_dir}" ]]; then
+    INSTALL_DIR="$(normalize_path "${configured_dir}")"
+    refresh_install_paths
+    echo "Saved installation folder:"
+    echo "  ${INSTALL_DIR}"
+    if [[ ! -f "${APP_ENTRY}" ]]; then
+      echo "The saved installation folder does not contain the app files."
+      read "?Install again in this folder? [Y/n] " REINSTALL_CHOICE
+      if [[ "${REINSTALL_CHOICE:l}" == "n" ]]; then
+        choose_install_dir
+      else
+        write_launcher_config
+      fi
+    fi
+  else
+    choose_install_dir
+  fi
+}
 
 read_installed_sha() {
   "${PYTHON_BIN}" - "${MANIFEST_FILE}" <<'PY' 2>/dev/null || true
@@ -61,7 +162,7 @@ fetch_latest_sha() {
 }
 
 write_manifest() {
-  "${PYTHON_BIN}" - "${MANIFEST_FILE}" "${LATEST_SHA:-unknown}" "${APP_VERSION}" "${REPO_URL}" <<'PY'
+  "${PYTHON_BIN}" - "${MANIFEST_FILE}" "${LATEST_SHA:-unknown}" "${APP_VERSION}" "${REPO_URL}" "${INSTALL_DIR}" <<'PY'
 import datetime
 import json
 import pathlib
@@ -74,6 +175,7 @@ payload = {
     "repo_url": sys.argv[4],
     "branch": "main",
     "commit_sha": sys.argv[2] or "unknown",
+    "install_dir": sys.argv[5],
     "installed_at": datetime.datetime.now().isoformat(timespec="seconds"),
 }
 path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -108,6 +210,13 @@ copy_app_files() {
     --exclude ".ssnom_install.json" \
     "${SOURCE_DIR}/" "${INSTALL_DIR}/"
 }
+
+load_or_choose_install_dir
+
+echo
+echo "Local app folder:"
+echo "  ${INSTALL_DIR}"
+echo
 
 SHOULD_DOWNLOAD=0
 HAS_INSTALL=0
@@ -169,7 +278,6 @@ if [[ "${SHOULD_DOWNLOAD}" == "1" ]]; then
       exit 1
     fi
   else
-
     echo "Extracting app files..."
     mkdir -p "${EXTRACT_DIR}"
     if ! unzip -q "${ZIP_FILE}" -d "${EXTRACT_DIR}"; then
@@ -218,6 +326,7 @@ if [[ "${SHOULD_DOWNLOAD}" == "1" ]]; then
       else
         remove_deprecated_files
         write_manifest
+        write_launcher_config
         HAS_INSTALL=1
       fi
     fi
@@ -234,7 +343,6 @@ fi
 echo
 echo "Preparing Python environment..."
 cd "${INSTALL_DIR}"
-VENV_DIR="${INSTALL_DIR}/.venv"
 
 if [[ ! -d "${VENV_DIR}" ]]; then
   "${PYTHON_BIN}" -m venv "${VENV_DIR}"
